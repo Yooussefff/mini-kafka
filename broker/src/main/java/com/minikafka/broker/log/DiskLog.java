@@ -1,0 +1,78 @@
+package com.minikafka.broker.log;
+
+import com.minikafka.broker.exception.OffsetOutOfRangeException;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+
+public class DiskLog implements Log {
+
+    private final Path path = Paths.get("./logs");
+    private final FileChannel fileChannel;
+    private final List<Long> positions = new ArrayList<>();
+    private final Object lock = new Object();
+
+    public DiskLog() throws IOException {
+        fileChannel = FileChannel.open(path, StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.READ);
+    }
+
+    @Override
+    public List<Message> read(long offset, int maxMessages) throws IOException {
+
+        synchronized (lock) {
+
+            if(maxMessages <= 0){
+                throw new IllegalArgumentException("maxMessages must be greater than 0");
+            }
+
+            int size = positions.size();
+
+            if (offset < 0 || offset > size) {
+                throw new OffsetOutOfRangeException(offset, size);
+            }
+
+            List<Message> messages = new ArrayList<>();
+            while (messages.size() < maxMessages && offset < positions.size()) {
+                long position = positions.get((int) offset++);
+                messages.addLast(readAt(position));
+            }
+
+            return messages;
+        }
+    }
+
+    @Override
+    public long append(byte[] value) throws IOException {
+        synchronized (lock) {
+
+            Message message = new Message(positions.size(), value, Instant.now());
+            long position = fileChannel.size();
+
+            fileChannel.write(MessageCodec.encode(message), position);
+            positions.add(position);
+
+            return message.offset();
+
+        }
+    }
+
+
+    private Message readAt(long position) throws IOException {
+
+        ByteBuffer sizeBuffer = ByteBuffer.allocate(Integer.BYTES);
+        fileChannel.read(sizeBuffer, position);
+
+        int size = sizeBuffer.flip().getInt();
+        ByteBuffer valueBuffer = ByteBuffer.allocate(size);
+        fileChannel.read(valueBuffer, position + Integer.BYTES);
+
+        return MessageCodec.decode(valueBuffer.flip());
+    }
+}

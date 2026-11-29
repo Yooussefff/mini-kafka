@@ -4,6 +4,6 @@ import java.io.IOException;
 import java.util.List;
 
 public interface Log {
-    public List<Message> read(long offset,  int maxMessages);
-    public long append(byte[] message);
+    public List<Message> read(long offset,  int maxMessages) throws IOException;
+    public long append(byte[] value) throws IOException;
 }
