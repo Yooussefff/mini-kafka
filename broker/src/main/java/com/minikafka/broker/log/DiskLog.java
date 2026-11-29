@@ -6,7 +6,6 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -14,13 +13,18 @@ import java.util.List;
 
 public class DiskLog implements Log {
 
-    private final Path path = Paths.get("./logs");
+    private final Path path;
     private final FileChannel fileChannel;
-    private final List<Long> positions = new ArrayList<>();
-    private final Object lock = new Object();
+    private final List<Long> positions;
+    private final Object lock;
 
-    public DiskLog() throws IOException {
+    public DiskLog(Path path) throws IOException {
+        this.path = path;
         fileChannel = FileChannel.open(path, StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.READ);
+        positions = new ArrayList<>();
+        lock = new Object();
+
+        recovery();
     }
 
     @Override
@@ -66,13 +70,36 @@ public class DiskLog implements Log {
 
     private Message readAt(long position) throws IOException {
 
-        ByteBuffer sizeBuffer = ByteBuffer.allocate(Integer.BYTES);
-        fileChannel.read(sizeBuffer, position);
-
-        int size = sizeBuffer.flip().getInt();
+        int size = readSize(position);
         ByteBuffer valueBuffer = ByteBuffer.allocate(size);
         fileChannel.read(valueBuffer, position + Integer.BYTES);
 
         return MessageCodec.decode(valueBuffer.flip());
+    }
+
+    private int readSize(long position) throws IOException {
+
+        ByteBuffer sizeBuffer = ByteBuffer.allocate(Integer.BYTES);
+        fileChannel.read(sizeBuffer, position);
+        return sizeBuffer.flip().getInt();
+
+    }
+
+    private void recovery() throws IOException {
+
+        long position = 0;
+        while (position < fileChannel.size()) {
+            if(fileChannel.size() - position < Integer.BYTES) {
+                fileChannel.truncate(position);
+                break;
+            }
+            int size = readSize(position);
+            if(fileChannel.size() - position < Integer.BYTES + size) {
+                fileChannel.truncate(position);
+                break;
+            }
+            positions.addLast(position);
+            position += Integer.BYTES + size;
+        }
     }
 }

@@ -7,8 +7,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class InMemoryLog implements Log {
-    private final List<Message> messages = new ArrayList<>();
-    private final Object lock = new Object();
+    private final List<Message> messages;
+    private final Object lock;
+
+    public InMemoryLog() {
+        messages = new ArrayList<>();
+        lock = new Object();
+    }
 
     @Override
     public List<Message> read(long offset, int maxMessages) {
