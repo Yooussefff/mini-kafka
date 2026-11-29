@@ -1,5 +1,6 @@
 package com.minikafka.broker.log;
 
+import com.minikafka.broker.exception.CorruptMessageException;
 import com.minikafka.broker.exception.OffsetOutOfRangeException;
 
 import java.io.IOException;
@@ -10,6 +11,8 @@ import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+
+import static com.minikafka.broker.log.MessageCodec.MIN_MESSAGE_SIZE;
 
 public class DiskLog implements Log {
 
@@ -94,7 +97,15 @@ public class DiskLog implements Log {
                 break;
             }
             int size = readSize(position);
-            if(fileChannel.size() - position < Integer.BYTES + size) {
+            if(size < MIN_MESSAGE_SIZE || fileChannel.size() - position < Integer.BYTES + size) {
+                fileChannel.truncate(position);
+                break;
+            }
+
+            try {
+                Message message = readAt(position);
+
+            }catch (CorruptMessageException corruptMessageException){
                 fileChannel.truncate(position);
                 break;
             }
