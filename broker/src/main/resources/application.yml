@@ -11,8 +11,10 @@ management:
       exposure:
         include: health,info,metrics
 
-# Your own broker settings - bind them later with @ConfigurationProperties
 minikafka:
   broker:
     id: 1
-    data-dir: ./data/broker-1   # where partition logs are stored (Sprint 2)
+    data-dir: ./data/broker-1
+    log:
+      flush-every-messages: 100
+      flush-interval-ms: 1000

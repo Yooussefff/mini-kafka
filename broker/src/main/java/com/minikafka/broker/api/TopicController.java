@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.io.IOException;
 import java.util.Set;
 
 @RestController
@@ -24,7 +25,7 @@ public class TopicController {
 
     @PostMapping("/topics")
     @ResponseStatus(HttpStatus.CREATED)
-    public void createTopic(@RequestBody CreateTopicRequest request) {
+    public void createTopic(@RequestBody CreateTopicRequest request) throws IOException {
         topicManager.createTopic(request.name());
     }
 

@@ -2,6 +2,7 @@ package com.minikafka.broker.log;
 
 import com.minikafka.broker.exception.OffsetOutOfRangeException;
 
+import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -43,5 +44,10 @@ public class InMemoryLog implements Log {
             messages.add(message);
             return message.offset();
         }
+    }
+
+    @Override
+    public void flush() throws IOException {
+
     }
 }

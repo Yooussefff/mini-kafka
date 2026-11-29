@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
@@ -29,7 +30,7 @@ public class MessageController {
 
     @PostMapping
     public ProduceResponse produce(@PathVariable String topic,
-                                   @RequestBody ProduceRequest request) {
+                                   @RequestBody ProduceRequest request) throws IOException {
         Log log = topicManager.getLog(topic);
         byte[] value = request.value().getBytes(StandardCharsets.UTF_8);
         long offset = log.append(value);
@@ -39,7 +40,7 @@ public class MessageController {
     @GetMapping
     public List<MessageResponse> consume(@PathVariable String topic,
                                          @RequestParam long offset,
-                                         @RequestParam(defaultValue = "100") int max) {
+                                         @RequestParam(defaultValue = "100") int max) throws IOException {
         Log log = topicManager.getLog(topic);
         List<Message> messages = log.read(offset, max);
         return messages.stream()

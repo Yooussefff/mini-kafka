@@ -20,8 +20,11 @@ public class DiskLog implements Log {
     private final FileChannel fileChannel;
     private final List<Long> positions;
     private final Object lock;
+    private final int flushEveryMessages;
+    private int unflushedMessages = 0;
 
-    public DiskLog(Path path) throws IOException {
+    public DiskLog(Path path, int flushEveryMessages) throws IOException {
+        this.flushEveryMessages = flushEveryMessages;
         this.path = path;
         fileChannel = FileChannel.open(path, StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.READ);
         positions = new ArrayList<>();
@@ -64,6 +67,11 @@ public class DiskLog implements Log {
 
             fileChannel.write(MessageCodec.encode(message), position);
             positions.add(position);
+            unflushedMessages++;
+
+            if(unflushedMessages >= flushEveryMessages){
+                forceToDisk();
+            }
 
             return message.offset();
 
@@ -112,5 +120,19 @@ public class DiskLog implements Log {
             positions.addLast(position);
             position += Integer.BYTES + size;
         }
+    }
+
+    public void flush() throws IOException {
+        synchronized (lock) {
+            if (unflushedMessages > 0) {
+               forceToDisk();
+            }
+        }
+    }
+
+
+    private void forceToDisk() throws IOException {
+        fileChannel.force(false);
+        unflushedMessages = 0;
     }
 }
