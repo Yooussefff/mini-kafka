@@ -45,7 +45,7 @@ public class DiskLog implements Log {
             int size = positions.size();
 
             if (offset < 0 || offset > size) {
-                throw new OffsetOutOfRangeException(offset, size);
+                throw new OffsetOutOfRangeException(offset,0,  size);
             }
 
             List<Message> messages = new ArrayList<>();

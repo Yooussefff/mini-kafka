@@ -2,7 +2,8 @@ package com.minikafka.broker.exception;
 
 public class OffsetOutOfRangeException extends RuntimeException {
 
-    public OffsetOutOfRangeException(long offset, int size) {
-        super("Offset " + offset + " is out of range [0, " + size + "]");
+    public OffsetOutOfRangeException(long offset, long start, long end) {
+        super("Offset " + offset + " is out of range [" + start + ", " + end + "]");
     }
+
 }

@@ -27,7 +27,7 @@ public class InMemoryLog implements Log {
             int size = messages.size();
 
             if (offset < 0 || offset > size) {
-                throw new OffsetOutOfRangeException(offset, size);
+                throw new OffsetOutOfRangeException(offset, 0, size);
             }
 
             int from = (int) offset;

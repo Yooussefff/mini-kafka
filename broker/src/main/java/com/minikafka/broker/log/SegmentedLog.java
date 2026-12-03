@@ -1,0 +1,94 @@
+package com.minikafka.broker.log;
+
+import com.minikafka.broker.exception.OffsetOutOfRangeException;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+public class SegmentedLog implements Log {
+
+    private final TreeMap<Long, Segment>segments = new TreeMap<>();
+    private final long segmentBytes;
+    private final Path dir;
+    private final int flushEveryMessages;
+    private Segment activeSegment;
+    private final Object lock;
+
+
+    public SegmentedLog(Path dir, long segmentBytes, int flushEveryMessages) throws IOException {
+        this.segmentBytes = segmentBytes;
+        this.dir = dir;
+        this.flushEveryMessages = flushEveryMessages;
+        lock = new Object();
+
+        Files.createDirectories(dir);
+        activeSegment = new Segment(dir, 0, flushEveryMessages);
+        segments.put(0L, activeSegment);
+    }
+
+    @Override
+    public List<Message> read(long offset, int maxMessages) throws IOException {
+
+
+        synchronized (lock) {
+
+            if(maxMessages <= 0){
+                throw new IllegalArgumentException("maxMessages must be greater than 0");
+            }
+
+            long lastOffset = offset;
+            List<Message> messages = new ArrayList<>();
+
+            while (messages.size() < maxMessages) {
+                Map.Entry<Long, Segment> entry = segments.floorEntry(lastOffset);
+                if (entry == null) {
+                    throw new OffsetOutOfRangeException(offset, segments.firstKey(), activeSegment.getNextOffset());
+                }
+                Segment segment = entry.getValue();
+                messages.addAll(segment.read(lastOffset, maxMessages - messages.size()));
+                if(segment == activeSegment) {
+                    break;
+                }
+                lastOffset = segment.getNextOffset();
+            }
+            return messages;
+        }
+    }
+
+    @Override
+    public long append(byte[] value) throws IOException {
+        synchronized (lock) {
+            if (activeSegment.sizeInBytes() >= segmentBytes) {
+                long nextOffset = activeSegment.getNextOffset();
+                activeSegment.flush();
+                activeSegment = new Segment(dir, nextOffset, flushEveryMessages);
+                segments.put(nextOffset, activeSegment);
+            }
+            return activeSegment.append(value);
+        }
+    }
+
+    @Override
+    public void flush() throws IOException {
+        synchronized (lock) {
+            activeSegment.flush();
+        }
+    }
+
+    public Segment activeSegment(){
+        return activeSegment;
+    }
+
+    public void close() throws IOException {
+        synchronized (lock) {
+            for (Segment segment : segments.values()) {
+                segment.close();
+            }
+        }
+    }
+}

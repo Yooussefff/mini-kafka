@@ -18,3 +18,4 @@ minikafka:
     log:
       flush-every-messages: 100
       flush-interval-ms: 1000
+      segment-bytes: 1048576
