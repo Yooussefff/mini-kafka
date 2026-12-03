@@ -3,6 +3,7 @@ package com.minikafka.broker.log;
 import com.minikafka.broker.exception.OffsetOutOfRangeException;
 
 import java.io.IOException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -27,8 +28,24 @@ public class SegmentedLog implements Log {
         lock = new Object();
 
         Files.createDirectories(dir);
-        activeSegment = new Segment(dir, 0, flushEveryMessages);
-        segments.put(0L, activeSegment);
+        try (DirectoryStream<Path> files = Files.newDirectoryStream(dir, "*.log")) {
+            for (Path file : files) {
+                String fileName = file.getFileName().toString();
+                Path path = dir.resolve(fileName);
+                String name = fileName.substring(0, fileName.length() - ".log".length());
+                long baseOffset = Long.parseLong(name);
+                Segment segment = new Segment(dir, baseOffset, flushEveryMessages);
+                segments.put(baseOffset, segment);
+            }
+        }
+
+        if(segments.isEmpty()){
+            activeSegment = new Segment(dir, 0, flushEveryMessages);
+            segments.put(0L, activeSegment);
+        }
+        else{
+            activeSegment = segments.lastEntry().getValue();
+        }
     }
 
     @Override

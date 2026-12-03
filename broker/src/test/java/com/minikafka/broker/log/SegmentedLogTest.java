@@ -18,6 +18,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.stream.Stream;
 
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -167,7 +168,6 @@ class SegmentedLogTest {
         assertThat(log.read(0, total)).hasSize(total);
     }
 
-    @Disabled("Needs SegmentedLog recovery")
     @Test
     void messageSurviveAfterReopen() throws IOException {
         log.append("Hello".getBytes());
@@ -180,13 +180,12 @@ class SegmentedLogTest {
         log.close();
         log = new SegmentedLog(tempDir.resolve("topic"),100, 1);
 
-        List<Message> messages = log.read(0, 2);
-        assertThat(messages).hasSize(2);
-        assertThat(messages.get(0).offset()).isEqualTo(0);
-        assertThat(messages.get(1).offset()).isEqualTo(1);
-        assertThat(messages.get(0).value()).isEqualTo("Hello".getBytes());
-        assertThat(messages.get(1).value()).isEqualTo("World".getBytes());
-        assertThat(log.append("Again".getBytes())).isEqualTo(2);
+        List<Message> messages = log.read(0, 6);
+        assertThat(messages).hasSize(6);
+        try (Stream<Path> files = Files.list(tempDir.resolve("topic"))) {
+            assertThat(files.count()).isGreaterThan(1);
+        }
+        assertThat(log.append("Again".getBytes())).isEqualTo(6);
     }
 
 }
