@@ -135,4 +135,11 @@ public class DiskLog implements Log {
         fileChannel.force(false);
         unflushedMessages = 0;
     }
+
+    public void close() throws IOException {
+        synchronized (lock) {
+            fileChannel.force(false);
+            fileChannel.close();
+        }
+    }
 }
