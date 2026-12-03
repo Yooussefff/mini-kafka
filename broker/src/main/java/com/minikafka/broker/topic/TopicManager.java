@@ -1,5 +1,6 @@
 package com.minikafka.broker.topic;
 
+import com.minikafka.broker.exception.InvalidTopicNameException;
 import com.minikafka.broker.exception.TopicAlreadyExistsException;
 import com.minikafka.broker.exception.TopicNotFoundException;
 import com.minikafka.broker.log.DiskLog;
@@ -14,6 +15,7 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 @Component
 public class TopicManager {
@@ -23,6 +25,8 @@ public class TopicManager {
 
     private final Path dataDir;
     private final int flushEveryMessages;
+
+    private static final Pattern VALID_TOPIC = Pattern.compile("[a-zA-Z0-9_-]+");
 
     public TopicManager(@Value("${minikafka.broker.data-dir}")Path dataDir, @Value("${minikafka.broker.log.flush-every-messages}") int flushEveryMessages) throws IOException {
         this.dataDir = dataDir;
@@ -45,6 +49,11 @@ public class TopicManager {
             if (topics.containsKey(topic)) {
                 throw new TopicAlreadyExistsException(topic);
             }
+
+            if (!VALID_TOPIC.matcher(topic).matches()) {
+                throw new InvalidTopicNameException(topic);
+            }
+
             Path path = dataDir.resolve(topic + ".log");
             topics.put(topic, new DiskLog(path, flushEveryMessages));
         }

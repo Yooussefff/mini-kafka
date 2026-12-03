@@ -1,0 +1,145 @@
+package com.minikafka.broker.log;
+
+import com.minikafka.broker.exception.OffsetOutOfRangeException;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+public class InMemoryLogTest {
+
+    private InMemoryLog log;
+
+    @BeforeEach
+    public void setUp() {
+        log = new InMemoryLog();
+    }
+
+    @Test
+    void firstAppendReturnsOffsetZero(){
+
+        long offset = log.append("Hello".getBytes());
+        assertThat(offset).isEqualTo(0);
+
+    }
+
+    @Test
+    void offsetIncreaseByOneAfterAppend(){
+
+        long firstOffset = log.append("Hello".getBytes());
+        long secondOffset = log.append("World".getBytes());
+        long thirdOffset = log.append("Hello".getBytes());
+
+        assertThat(firstOffset).isEqualTo(0);
+        assertThat(secondOffset).isEqualTo(1);
+        assertThat(thirdOffset).isEqualTo(2);
+    }
+
+    @Test
+    void readReturnSameMessagesByOrder(){
+
+        log.append("Hello".getBytes());
+        log.append("World".getBytes());
+
+
+        List<Message>messages = log.read(0, 2);
+
+        assertThat(messages).hasSize(2);
+        assertThat(messages.get(0).offset()).isEqualTo(0);
+        assertThat(messages.get(1).offset()).isEqualTo(1);
+        assertThat(messages.get(0).value()).isEqualTo("Hello".getBytes());
+        assertThat(messages.get(1).value()).isEqualTo("World".getBytes());
+
+    }
+
+
+
+    @Test
+    void readFromMiddle(){
+
+        log.append("Hello".getBytes());
+        log.append("World".getBytes());
+        log.append("Hi".getBytes());
+
+        List<Message>messages = log.read(1, 2);
+
+        assertThat(messages).hasSize(2);
+        assertThat(messages.get(0).offset()).isEqualTo(1);
+        assertThat(messages.get(1).offset()).isEqualTo(2);
+        assertThat(messages.get(0).value()).isEqualTo("World".getBytes());
+        assertThat(messages.get(1).value()).isEqualTo("Hi".getBytes());
+
+    }
+
+
+    @Test
+    void readReturnsAtMostMaxMessages(){
+        log.append("Hello".getBytes());
+        log.append("World".getBytes());
+        log.append("Hi".getBytes());
+        log.append("Bye".getBytes());
+        log.append("try".getBytes());
+
+        List<Message>messages = log.read(1, 3);
+        assertThat(messages).hasSize(3);
+
+    }
+
+    @Test
+    void readFromLastOffsetReturnEmptyList(){
+        log.append("Hello".getBytes());
+
+        List<Message>messages = log.read(1, 2);
+        assertThat(messages).isEmpty();
+    }
+
+
+    @Test
+    void readWithMaxMessageZeroThrowsException(){
+        log.append("Hello".getBytes());
+
+        assertThatThrownBy(() -> log.read(0, 0)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void readWithOffsetNegativeThrowsException(){
+        log.append("Hello".getBytes());
+
+        assertThatThrownBy(() -> log.read(-1, 1)).isInstanceOf(OffsetOutOfRangeException.class);
+    }
+
+    @Test
+    void readWithOffsetBiggerThanNumberOfMessagesThrowsException(){
+        log.append("Hello".getBytes());
+        assertThatThrownBy(() -> log.read(2, 10)).isInstanceOf(OffsetOutOfRangeException.class);
+    }
+
+    @Test
+    void concurrentAppendsProduceUniqueOffsets() {
+        int threads = 10;
+        int appendsPerThread = 1000;
+        int total = threads * appendsPerThread;
+
+        Set<Long> offsets = ConcurrentHashMap.newKeySet();
+
+        try (ExecutorService executor = Executors.newFixedThreadPool(threads)) {
+            for (int t = 0; t < threads; t++) {
+                executor.submit(() -> {
+                    for (int i = 0; i < appendsPerThread; i++) {
+                        offsets.add(log.append("msg".getBytes()));
+                    }
+                });
+            }
+        }
+
+        assertThat(offsets).hasSize(total);
+        assertThat(log.read(0, total)).hasSize(total);
+    }
+}
