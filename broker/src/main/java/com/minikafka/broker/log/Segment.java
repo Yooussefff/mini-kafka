@@ -19,7 +19,6 @@ public class Segment implements Log {
     private final Path path;
     private final FileChannel fileChannel;
     private final FileChannel indexChannel;
-    private final List<Long> positions;
     private final Object lock;
     private final int flushEveryMessages;
     private int unflushedMessages = 0;
@@ -33,7 +32,6 @@ public class Segment implements Log {
         fileChannel = FileChannel.open(path, StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.READ);
         Path indexPath = dir.resolve(String.format("%020d.index", baseOffset));
         indexChannel = FileChannel.open(indexPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.READ);
-        positions = new ArrayList<>();
         lock = new Object();
 
         recovery();
@@ -48,16 +46,17 @@ public class Segment implements Log {
                 throw new IllegalArgumentException("maxMessages must be greater than 0");
             }
 
-            int size = positions.size();
+            int size = Math.toIntExact(messageCount());
 
             if (relative < 0 || relative > size) {
                 throw new OffsetOutOfRangeException(offset, baseOffset, baseOffset + size);
             }
 
             List<Message> messages = new ArrayList<>();
-            while (messages.size() < maxMessages && relative < positions.size()) {
-                long position = positions.get((int) relative++);
+            while (messages.size() < maxMessages && relative < size) {
+                long position = readPositionFromIndex(relative);
                 messages.addLast(readAt(position));
+                relative++;
             }
 
             return messages;
@@ -68,15 +67,11 @@ public class Segment implements Log {
     public long append(byte[] value) throws IOException {
         synchronized (lock) {
 
-            Message message = new Message(positions.size() + baseOffset, value, Instant.now());
+            Message message = new Message(messageCount() + baseOffset, value, Instant.now());
             long position = fileChannel.size();
 
             fileChannel.write(MessageCodec.encode(message), position);
-            positions.add(position);
-            ByteBuffer buf = ByteBuffer.allocate(Long.BYTES);
-            buf.putLong(position);
-            buf.flip();
-            indexChannel.write(buf, indexChannel.size());
+            writeIndexEntry(position);
             unflushedMessages++;
 
             if(unflushedMessages >= flushEveryMessages){
@@ -108,6 +103,7 @@ public class Segment implements Log {
 
     private void recovery() throws IOException {
 
+        indexChannel.truncate(0);
         long position = 0;
         while (position < fileChannel.size()) {
             if(fileChannel.size() - position < Integer.BYTES) {
@@ -127,7 +123,7 @@ public class Segment implements Log {
                 fileChannel.truncate(position);
                 break;
             }
-            positions.addLast(position);
+            writeIndexEntry(position);
             position += Integer.BYTES + size;
         }
     }
@@ -163,11 +159,29 @@ public class Segment implements Log {
         return baseOffset;
     }
 
-    public long getNextOffset() {
-        return baseOffset + positions.size();
+    public long getNextOffset() throws IOException {
+        return baseOffset + messageCount();
     }
 
     public long sizeInBytes() throws IOException {
         return fileChannel.size();
+    }
+
+    private long readPositionFromIndex(long relative) throws IOException {
+        ByteBuffer buffer = ByteBuffer.allocate(Long.BYTES);
+        indexChannel.read(buffer, relative * Long.BYTES);
+        return buffer.flip().getLong();
+    }
+
+    private long messageCount() throws IOException {
+        return indexChannel.size() / Long.BYTES;
+    }
+
+
+    private void writeIndexEntry(long position) throws IOException {
+        ByteBuffer buf = ByteBuffer.allocate(Long.BYTES);
+        buf.putLong(position);
+        buf.flip();
+        indexChannel.write(buf, indexChannel.size());
     }
 }
