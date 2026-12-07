@@ -22,18 +22,18 @@ import java.util.concurrent.Executors;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-class DiskLogTest {
+class SegmentTest {
 
     @TempDir
     Path tempDir;
 
     private Path path;
-    private DiskLog log;
+    private Segment log;
 
     @BeforeEach
     void setUp() throws IOException {
-        path = tempDir.resolve("test.log");
-        log = new DiskLog(path, 1);
+        path = tempDir.resolve("00000000000000000000.log");
+        log = new Segment(tempDir, 0, 1);
     }
 
     @AfterEach
@@ -173,7 +173,7 @@ class DiskLogTest {
         log.append("World".getBytes());
 
         log.close();
-        log = new DiskLog(path, 1);
+        log = new Segment(tempDir, 0, 1);
 
         List<Message> messages = log.read(0, 2);
         assertThat(messages).hasSize(2);
@@ -193,7 +193,7 @@ class DiskLogTest {
         long sizeBefore = Files.size(path);
         Files.write(path, new byte[]{1, 2, 3}, StandardOpenOption.APPEND);
 
-        log = new DiskLog(path, 1);
+        log = new Segment(tempDir, 0, 1);
 
         assertThat(log.read(0, 10)).hasSize(2);
         assertThat(Files.size(path)).isEqualTo(sizeBefore);
@@ -210,7 +210,7 @@ class DiskLogTest {
             ch.write(ByteBuffer.wrap("X".getBytes()), Files.size(path) - 1);
         }
 
-        log = new DiskLog(path, 1);
+        log = new Segment(tempDir, 0, 1);
 
         assertThat(log.read(0, 10)).hasSize(1);
         assertThat(Files.size(path)).isEqualTo(secondMessageStart);

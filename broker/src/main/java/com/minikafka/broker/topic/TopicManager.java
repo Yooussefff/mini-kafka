@@ -3,7 +3,6 @@ package com.minikafka.broker.topic;
 import com.minikafka.broker.exception.InvalidTopicNameException;
 import com.minikafka.broker.exception.TopicAlreadyExistsException;
 import com.minikafka.broker.exception.TopicNotFoundException;
-import com.minikafka.broker.log.DiskLog;
 import com.minikafka.broker.log.Log;
 import com.minikafka.broker.log.SegmentedLog;
 import org.springframework.beans.factory.annotation.Value;
