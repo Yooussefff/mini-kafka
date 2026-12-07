@@ -5,6 +5,7 @@ import com.minikafka.broker.exception.TopicAlreadyExistsException;
 import com.minikafka.broker.exception.TopicNotFoundException;
 import com.minikafka.broker.log.DiskLog;
 import com.minikafka.broker.log.Log;
+import com.minikafka.broker.log.SegmentedLog;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -19,26 +20,28 @@ import java.util.regex.Pattern;
 
 @Component
 public class TopicManager {
-    private final Map<String, Log>topics = new HashMap<>();
+    private final Map<String, SegmentedLog>topics = new HashMap<>();
 
     private final Object lock = new Object();
 
     private final Path dataDir;
     private final int flushEveryMessages;
+    private final int segmentBytes;
 
     private static final Pattern VALID_TOPIC = Pattern.compile("[a-zA-Z0-9_-]+");
 
-    public TopicManager(@Value("${minikafka.broker.data-dir}")Path dataDir, @Value("${minikafka.broker.log.flush-every-messages}") int flushEveryMessages) throws IOException {
+    public TopicManager(@Value("${minikafka.broker.data-dir}")Path dataDir, @Value("${minikafka.broker.log.segment-bytes}") int segmentBytes, @Value("${minikafka.broker.log.flush-every-messages}") int flushEveryMessages) throws IOException {
         this.dataDir = dataDir;
         this.flushEveryMessages = flushEveryMessages;
+        this.segmentBytes = segmentBytes;
 
         Files.createDirectories(dataDir);
-        try (DirectoryStream<Path> files = Files.newDirectoryStream(dataDir, "*.log")) {
-            for (Path file : files) {
-                String fileName = file.getFileName().toString();
-                Path path = dataDir.resolve(fileName);
-                String topic = fileName.substring(0, fileName.length() - ".log".length());
-                topics.put(topic, new DiskLog(path, flushEveryMessages));
+        try (DirectoryStream<Path> entries = Files.newDirectoryStream(dataDir)) {
+            for (Path entry : entries) {
+                if(Files.isDirectory(entry)) {
+                    String topic = entry.getFileName().toString();
+                    topics.put(topic, new SegmentedLog(entry, segmentBytes, flushEveryMessages));
+                }
             }
         }
     }
@@ -54,8 +57,7 @@ public class TopicManager {
                 throw new InvalidTopicNameException(topic);
             }
 
-            Path path = dataDir.resolve(topic + ".log");
-            topics.put(topic, new DiskLog(path, flushEveryMessages));
+            topics.put(topic,  new SegmentedLog(dataDir.resolve(topic), segmentBytes, flushEveryMessages));
         }
     }
 
