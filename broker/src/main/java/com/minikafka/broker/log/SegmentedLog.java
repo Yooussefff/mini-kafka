@@ -19,13 +19,18 @@ public class SegmentedLog implements Log {
     private final int flushEveryMessages;
     private Segment activeSegment;
     private final Object lock;
+    private final long retentionMs;
+    private final long maxBytes;
 
-
-    public SegmentedLog(Path dir, long segmentBytes, int flushEveryMessages) throws IOException {
+    public SegmentedLog(Path dir, long segmentBytes, int flushEveryMessages,
+                        long retentionMs, long retentionBytes) throws IOException {
         this.segmentBytes = segmentBytes;
         this.dir = dir;
         this.flushEveryMessages = flushEveryMessages;
         lock = new Object();
+        this.retentionMs = retentionMs;
+        this.maxBytes = retentionBytes;
+
 
         Files.createDirectories(dir);
         try (DirectoryStream<Path> files = Files.newDirectoryStream(dir, "*.log")) {
@@ -110,7 +115,7 @@ public class SegmentedLog implements Log {
     }
 
 
-    public void deleteSegmentsOlderThan(long retentionMs) throws IOException{
+    public void deleteSegmentsOlderThanThreShold() throws IOException{
         synchronized (lock) {
             long now = System.currentTimeMillis();
 
@@ -130,7 +135,7 @@ public class SegmentedLog implements Log {
         }
     }
 
-    public void deleteSegmentsUntilSizeBelow(long maxBytes) throws IOException {
+    public void deleteSegmentsUntilSizeBelowThreShold() throws IOException {
         synchronized (lock) {
             long total = 0;
             for (Segment segment : segments.values()) {

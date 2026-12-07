@@ -26,7 +26,7 @@ public class TopicController {
     @PostMapping("/topics")
     @ResponseStatus(HttpStatus.CREATED)
     public void createTopic(@RequestBody CreateTopicRequest request) throws IOException {
-        topicManager.createTopic(request.name());
+        topicManager.createTopic(request.name(), request.topicConfig());
     }
 
     @GetMapping("/topics")

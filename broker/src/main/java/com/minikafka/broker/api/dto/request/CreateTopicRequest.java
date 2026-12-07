@@ -1,3 +1,5 @@
 package com.minikafka.broker.api.dto.request;
 
-public record CreateTopicRequest(String name) {}
+import com.minikafka.broker.log.TopicConfig;
+
+public record CreateTopicRequest(String name, TopicConfig topicConfig) {}
