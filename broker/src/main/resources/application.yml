@@ -19,3 +19,6 @@ minikafka:
       flush-every-messages: 100
       flush-interval-ms: 1000
       segment-bytes: 1048576
+      retention-ms: 604800000
+      retention-bytes: 1073741824
+      retention-check-interval-ms: 60000

@@ -29,10 +29,17 @@ public class TopicManager {
 
     private static final Pattern VALID_TOPIC = Pattern.compile("[a-zA-Z0-9_-]+");
 
-    public TopicManager(@Value("${minikafka.broker.data-dir}")Path dataDir, @Value("${minikafka.broker.log.segment-bytes}") int segmentBytes, @Value("${minikafka.broker.log.flush-every-messages}") int flushEveryMessages) throws IOException {
+    private final int retentionMs;
+    private final int retentionBytes;
+
+
+    public TopicManager(@Value("${minikafka.broker.data-dir}")Path dataDir, @Value("${minikafka.broker.log.segment-bytes}") int segmentBytes, @Value("${minikafka.broker.log.flush-every-messages}") int flushEveryMessages, @Value("${minikafka.broker.log.retention-check-interval-ms}") int retentionMs, @Value("${minikafka.broker.log.retention-bytes}") int retentionBytes) throws IOException {
         this.dataDir = dataDir;
         this.flushEveryMessages = flushEveryMessages;
         this.segmentBytes = segmentBytes;
+
+        this.retentionMs = retentionMs;
+        this.retentionBytes = retentionBytes;
 
         Files.createDirectories(dataDir);
         try (DirectoryStream<Path> entries = Files.newDirectoryStream(dataDir)) {
@@ -81,6 +88,15 @@ public class TopicManager {
         synchronized (lock) {
             for (Log log : topics.values()) {
                 log.flush();
+            }
+        }
+    }
+
+    public void applyRetention() throws IOException {
+        synchronized (lock) {
+            for (SegmentedLog log : topics.values()) {
+                log.deleteSegmentsOlderThan(retentionMs);
+                log.deleteSegmentsUntilSizeBelow(retentionBytes);
             }
         }
     }
