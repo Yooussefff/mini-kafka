@@ -6,6 +6,7 @@ import com.minikafka.broker.exception.OffsetOutOfRangeException;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Instant;
@@ -17,6 +18,7 @@ import static com.minikafka.broker.log.MessageCodec.MIN_MESSAGE_SIZE;
 public class Segment implements Log {
 
     private final Path path;
+    private final Path indexPath;
     private final FileChannel fileChannel;
     private final FileChannel indexChannel;
     private final Object lock;
@@ -31,6 +33,7 @@ public class Segment implements Log {
         this.baseOffset = baseOffset;
         fileChannel = FileChannel.open(path, StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.READ);
         Path indexPath = dir.resolve(String.format("%020d.index", baseOffset));
+        this.indexPath = indexPath;
         indexChannel = FileChannel.open(indexPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.READ);
         lock = new Object();
 
@@ -183,5 +186,16 @@ public class Segment implements Log {
         buf.putLong(position);
         buf.flip();
         indexChannel.write(buf, indexChannel.size());
+    }
+
+
+    public long lastModifiedMillis() throws IOException {
+        return Files.getLastModifiedTime(path).toMillis();
+    }
+
+    public void delete() throws IOException {
+        close();
+        Files.deleteIfExists(path);
+        Files.deleteIfExists(indexPath);
     }
 }

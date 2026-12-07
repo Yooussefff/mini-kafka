@@ -3,16 +3,13 @@ package com.minikafka.broker.log;
 import com.minikafka.broker.exception.OffsetOutOfRangeException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.FileTime;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -34,7 +31,6 @@ class SegmentedLogTest {
 
     @BeforeEach
     void setUp() throws IOException {
-        path = tempDir.resolve("test.log");
         log = new SegmentedLog(tempDir.resolve("topic"),100, 1);
     }
 
@@ -188,4 +184,38 @@ class SegmentedLogTest {
         assertThat(log.append("Again".getBytes())).isEqualTo(6);
     }
 
+
+    @Test
+    void deletesSegmentsOlderThanRetention() throws IOException {
+        for (int i = 0; i < 10; i++) {
+            log.append(("msg-" + i).getBytes());
+        }
+
+        Path topicDir = tempDir.resolve("topic");
+        Path firstLog = topicDir.resolve("00000000000000000000.log");
+        Path firstIndex = topicDir.resolve("00000000000000000000.index");
+
+        Files.setLastModifiedTime(firstLog, FileTime.fromMillis(0));
+
+        log.deleteSegmentsOlderThan(1000);
+
+        assertThat(firstLog).doesNotExist();
+        assertThat(firstIndex).doesNotExist();
+        assertThatThrownBy(() -> log.read(0, 1))
+                .isInstanceOf(OffsetOutOfRangeException.class);
+    }
+
+
+    @Test
+    void neverDeletesActiveSegment() throws IOException {
+        log.append("hello".getBytes());
+
+        Path firstLog = tempDir.resolve("topic").resolve("00000000000000000000.log");
+        Files.setLastModifiedTime(firstLog, FileTime.fromMillis(0));
+
+        log.deleteSegmentsOlderThan(1000);
+
+        assertThat(firstLog).exists();
+        assertThat(log.read(0, 1)).hasSize(1);
+    }
 }
