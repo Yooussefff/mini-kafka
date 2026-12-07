@@ -18,6 +18,7 @@ public class Segment implements Log {
 
     private final Path path;
     private final FileChannel fileChannel;
+    private final FileChannel indexChannel;
     private final List<Long> positions;
     private final Object lock;
     private final int flushEveryMessages;
@@ -30,6 +31,8 @@ public class Segment implements Log {
         this.path = dir.resolve(String.format("%020d.log", baseOffset));
         this.baseOffset = baseOffset;
         fileChannel = FileChannel.open(path, StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.READ);
+        Path indexPath = dir.resolve(String.format("%020d.index", baseOffset));
+        indexChannel = FileChannel.open(indexPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.READ);
         positions = new ArrayList<>();
         lock = new Object();
 
@@ -70,6 +73,10 @@ public class Segment implements Log {
 
             fileChannel.write(MessageCodec.encode(message), position);
             positions.add(position);
+            ByteBuffer buf = ByteBuffer.allocate(Long.BYTES);
+            buf.putLong(position);
+            buf.flip();
+            indexChannel.write(buf, indexChannel.size());
             unflushedMessages++;
 
             if(unflushedMessages >= flushEveryMessages){
@@ -136,6 +143,7 @@ public class Segment implements Log {
 
     private void forceToDisk() throws IOException {
         fileChannel.force(false);
+        indexChannel.force(false);
         unflushedMessages = 0;
     }
 
@@ -145,7 +153,9 @@ public class Segment implements Log {
                 return;
             }
             fileChannel.force(false);
+            indexChannel.force(false);
             fileChannel.close();
+            indexChannel.close();
         }
     }
 
