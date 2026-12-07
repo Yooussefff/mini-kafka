@@ -6,8 +6,6 @@ import java.io.IOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Instant;
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -126,6 +124,25 @@ public class SegmentedLog implements Log {
                     break;
                 }
 
+                segments.pollFirstEntry();
+                oldest.delete();
+            }
+        }
+    }
+
+    public void deleteSegmentsUntilSizeBelow(long maxBytes) throws IOException {
+        synchronized (lock) {
+            long total = 0;
+            for (Segment segment : segments.values()) {
+                total += segment.sizeInBytes();
+            }
+
+            while (total > maxBytes) {
+                Segment oldest = segments.firstEntry().getValue();
+                if (oldest == activeSegment) {
+                    break;
+                }
+                total -= oldest.sizeInBytes();
                 segments.pollFirstEntry();
                 oldest.delete();
             }

@@ -218,4 +218,19 @@ class SegmentedLogTest {
         assertThat(firstLog).exists();
         assertThat(log.read(0, 1)).hasSize(1);
     }
+
+
+    @Test
+    void deletesOldestSegmentsWhenTotalSizeExceedsLimit() throws IOException {
+        for (int i = 0; i < 10; i++) {
+            log.append(("msg-" + i).getBytes());
+        }
+
+        Path firstLog = tempDir.resolve("topic").resolve("00000000000000000000.log");
+
+        log.deleteSegmentsUntilSizeBelow(200);
+
+        assertThat(firstLog).doesNotExist();
+        assertThat(log.read(9, 1)).hasSize(1);
+    }
 }
