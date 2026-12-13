@@ -3,7 +3,7 @@ spring:
     name: mini-kafka-broker
 
 server:
-  port: 8080            # REST admin / debug API (Sprint 1)
+  port: 8080
 
 management:
   endpoints:
@@ -15,6 +15,7 @@ minikafka:
   broker:
     id: 1
     data-dir: ./data/broker-1
+    port: 9092
     topic:
       default-partitions: 1
     log:
