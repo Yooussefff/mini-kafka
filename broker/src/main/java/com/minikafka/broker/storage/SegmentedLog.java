@@ -154,4 +154,17 @@ public class SegmentedLog implements Log {
             }
         }
     }
+
+
+    public long earliestOffset() {
+        synchronized (lock) {
+            return segments.firstKey();
+        }
+    }
+
+    public long latestOffset() throws IOException {
+        synchronized (lock) {
+            return activeSegment.getNextOffset();
+        }
+    }
 }

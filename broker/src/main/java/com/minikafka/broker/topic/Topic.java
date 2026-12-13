@@ -9,6 +9,7 @@ import java.util.List;
 public class Topic {
     private final String name;
     private final List<SegmentedLog> partitions;
+    private final Partitioner partitioner = new Partitioner();
 
     public Topic(String name, List<SegmentedLog> partitions) {
         this.name = name;
@@ -47,5 +48,11 @@ public class Topic {
         for (SegmentedLog partition : partitions) {
             partition.flush();
         }
+    }
+
+    public AppendResult append(Integer requestedPartition, byte[] key, byte[] value) throws IOException {
+        int partition = partitioner.partition(requestedPartition, key, partitions.size());
+        long offset = getPartition(partition).append(key, value);
+        return new AppendResult(partition, offset);
     }
 }

@@ -5,6 +5,7 @@ import com.minikafka.broker.api.dto.response.MessageResponse;
 import com.minikafka.broker.api.dto.response.ProduceResponse;
 import com.minikafka.broker.storage.Log;
 import com.minikafka.broker.message.Message;
+import com.minikafka.broker.topic.AppendResult;
 import com.minikafka.broker.topic.TopicManager;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -31,11 +32,13 @@ public class MessageController {
     @PostMapping
     public ProduceResponse produce(@PathVariable String topic,
                                    @RequestBody ProduceRequest request) throws IOException {
-        int partition = request.partition() != null ? request.partition() : 0;
-        Log log = topicManager.getTopic(topic).getPartition(partition);
+        if (request.value() == null) {
+            throw new IllegalArgumentException("value is required");
+        }
         byte[] key = request.key() != null ? request.key().getBytes(StandardCharsets.UTF_8) : null;
-        long offset = log.append(key, request.value().getBytes(StandardCharsets.UTF_8));
-        return new ProduceResponse(partition, offset);
+        byte[] value = request.value().getBytes(StandardCharsets.UTF_8);
+        AppendResult result = topicManager.getTopic(topic).append(request.partition(), key, value);
+        return new ProduceResponse(result.partition(), result.offset());
     }
 
     @GetMapping
