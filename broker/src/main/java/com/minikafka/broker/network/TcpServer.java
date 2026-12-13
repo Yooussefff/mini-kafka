@@ -1,5 +1,13 @@
 package com.minikafka.broker.network;
 
+import io.netty.bootstrap.ServerBootstrap;
+import io.netty.channel.Channel;
+import io.netty.channel.ChannelInitializer;
+import io.netty.channel.EventLoopGroup;
+import io.netty.channel.MultiThreadIoEventLoopGroup;
+import io.netty.channel.nio.NioIoHandler;
+import io.netty.channel.socket.SocketChannel;
+import io.netty.channel.socket.nio.NioServerSocketChannel;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
@@ -7,11 +15,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import java.io.IOException;
 import java.net.InetSocketAddress;
-import java.nio.channels.ClosedChannelException;
-import java.nio.channels.ServerSocketChannel;
-import java.nio.channels.SocketChannel;
 
 @Component
 public class TcpServer {
@@ -19,42 +23,50 @@ public class TcpServer {
     private static final Logger log = LoggerFactory.getLogger(TcpServer.class);
 
     private final int port;
-    private ServerSocketChannel serverChannel;
+    private EventLoopGroup bossGroup;
+    private EventLoopGroup workerGroup;
+    private Channel serverChannel;
 
     public TcpServer(@Value("${minikafka.broker.port}") int port) {
         this.port = port;
     }
 
     @PostConstruct
-    public void start() throws IOException {
-        serverChannel = ServerSocketChannel.open();
-        serverChannel.bind(new InetSocketAddress(port));
-        log.info("TCP server listening on port {}", port);
-        Thread.ofVirtual().name("tcp-acceptor").start(this::acceptLoop);
+    public void start() throws InterruptedException {
+        bossGroup = new MultiThreadIoEventLoopGroup(1, NioIoHandler.newFactory());
+        workerGroup = new MultiThreadIoEventLoopGroup(NioIoHandler.newFactory());
+
+        ServerBootstrap bootstrap = new ServerBootstrap()
+                .group(bossGroup, workerGroup)
+                .channel(NioServerSocketChannel.class)
+                .childHandler(new ChannelInitializer<SocketChannel>() {
+                    @Override
+                    protected void initChannel(SocketChannel channel) {
+                        channel.pipeline().addLast(
+                                new RequestDecoder(),
+                                new ResponseEncoder(),
+                                new RequestHandler());
+                    }
+                });
+
+        serverChannel = bootstrap.bind(port).sync().channel();
+        log.info("TCP server listening on port {}", boundPort());
     }
 
     @PreDestroy
-    public void stop() throws IOException {
+    public void stop() {
         if (serverChannel != null) {
-            serverChannel.close();
+            serverChannel.close().syncUninterruptibly();
+        }
+        if (bossGroup != null) {
+            bossGroup.shutdownGracefully().syncUninterruptibly();
+        }
+        if (workerGroup != null) {
+            workerGroup.shutdownGracefully().syncUninterruptibly();
         }
     }
 
-    private void acceptLoop() {
-        while (serverChannel.isOpen()) {
-            try {
-                SocketChannel client = serverChannel.accept();
-                Thread.ofVirtual().start(new ClientConnection(client));
-            } catch (ClosedChannelException e) {
-                break;
-            } catch (IOException e) {
-                log.warn("Failed to accept connection", e);
-            }
-        }
-        log.info("TCP server stopped");
-    }
-
-    public int boundPort() throws IOException {
-        return ((InetSocketAddress) serverChannel.getLocalAddress()).getPort();
+    public int boundPort() {
+        return ((InetSocketAddress) serverChannel.localAddress()).getPort();
     }
 }

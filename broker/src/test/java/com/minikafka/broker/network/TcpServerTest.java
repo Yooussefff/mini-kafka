@@ -22,7 +22,7 @@ class TcpServerTest {
     private TcpServer server;
 
     @BeforeEach
-    void setUp() throws IOException {
+    void setUp() throws Exception  {
         server = new TcpServer(0);
         server.start();
     }
