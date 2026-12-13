@@ -1,4 +1,4 @@
-package com.minikafka.broker.log;
+package com.minikafka.broker.message;
 
 import com.minikafka.broker.exception.CorruptMessageException;
 

@@ -1,6 +1,8 @@
-package com.minikafka.broker.log;
+package com.minikafka.broker.scheduler;
 
 import com.minikafka.broker.exception.OffsetOutOfRangeException;
+import com.minikafka.broker.message.Message;
+import com.minikafka.broker.storage.Segment;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

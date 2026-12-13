@@ -1,6 +1,8 @@
-package com.minikafka.broker.log;
+package com.minikafka.broker.scheduler;
 
 import com.minikafka.broker.exception.OffsetOutOfRangeException;
+import com.minikafka.broker.message.Message;
+import com.minikafka.broker.storage.SegmentedLog;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,12 +28,16 @@ class SegmentedLogTest {
     @TempDir
     Path tempDir;
 
-    private Path path;
     private SegmentedLog log;
 
     @BeforeEach
     void setUp() throws IOException {
-        log = new SegmentedLog(tempDir.resolve("topic"),100, 1);
+        log = new SegmentedLog(tempDir.resolve("topic"), 100, 1, Long.MAX_VALUE, Long.MAX_VALUE);
+    }
+
+    private void reopenWithRetention(long retentionMs, long retentionBytes) throws IOException {
+        log.close();
+        log = new SegmentedLog(tempDir.resolve("topic"), 100, 1, retentionMs, retentionBytes);
     }
 
     @AfterEach
@@ -174,7 +180,7 @@ class SegmentedLogTest {
         log.append("World".getBytes());
 
         log.close();
-        log = new SegmentedLog(tempDir.resolve("topic"),100, 1);
+        log = new SegmentedLog(tempDir.resolve("topic"), 100, 1, Long.MAX_VALUE, Long.MAX_VALUE);
 
         List<Message> messages = log.read(0, 6);
         assertThat(messages).hasSize(6);
@@ -187,6 +193,9 @@ class SegmentedLogTest {
 
     @Test
     void deletesSegmentsOlderThanRetention() throws IOException {
+
+        reopenWithRetention(1000, Long.MAX_VALUE);
+
         for (int i = 0; i < 10; i++) {
             log.append(("msg-" + i).getBytes());
         }
@@ -197,7 +206,7 @@ class SegmentedLogTest {
 
         Files.setLastModifiedTime(firstLog, FileTime.fromMillis(0));
 
-        log.deleteSegmentsOlderThan(1000);
+        log.deleteSegmentsOlderThanThreShold();
 
         assertThat(firstLog).doesNotExist();
         assertThat(firstIndex).doesNotExist();
@@ -208,12 +217,15 @@ class SegmentedLogTest {
 
     @Test
     void neverDeletesActiveSegment() throws IOException {
+
+        reopenWithRetention(1000, Long.MAX_VALUE);
+
         log.append("hello".getBytes());
 
         Path firstLog = tempDir.resolve("topic").resolve("00000000000000000000.log");
         Files.setLastModifiedTime(firstLog, FileTime.fromMillis(0));
 
-        log.deleteSegmentsOlderThan(1000);
+        log.deleteSegmentsOlderThanThreShold();
 
         assertThat(firstLog).exists();
         assertThat(log.read(0, 1)).hasSize(1);
@@ -222,15 +234,20 @@ class SegmentedLogTest {
 
     @Test
     void deletesOldestSegmentsWhenTotalSizeExceedsLimit() throws IOException {
+
+        reopenWithRetention(Long.MAX_VALUE, 200);
+
         for (int i = 0; i < 10; i++) {
             log.append(("msg-" + i).getBytes());
         }
 
         Path firstLog = tempDir.resolve("topic").resolve("00000000000000000000.log");
 
-        log.deleteSegmentsUntilSizeBelow(200);
+        log.deleteSegmentsUntilSizeBelowThreShold();
 
         assertThat(firstLog).doesNotExist();
         assertThat(log.read(9, 1)).hasSize(1);
     }
+
+
 }

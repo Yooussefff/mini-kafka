@@ -1,6 +1,7 @@
-package com.minikafka.broker.log;
+package com.minikafka.broker.storage;
 
 import com.minikafka.broker.exception.OffsetOutOfRangeException;
+import com.minikafka.broker.message.Message;
 
 import java.io.IOException;
 import java.time.Instant;

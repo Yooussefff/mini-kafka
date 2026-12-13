@@ -4,9 +4,8 @@ import com.minikafka.broker.exception.InvalidTopicConfigException;
 import com.minikafka.broker.exception.InvalidTopicNameException;
 import com.minikafka.broker.exception.TopicAlreadyExistsException;
 import com.minikafka.broker.exception.TopicNotFoundException;
-import com.minikafka.broker.log.Log;
-import com.minikafka.broker.log.SegmentedLog;
-import com.minikafka.broker.log.TopicConfig;
+import com.minikafka.broker.storage.Log;
+import com.minikafka.broker.storage.SegmentedLog;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 

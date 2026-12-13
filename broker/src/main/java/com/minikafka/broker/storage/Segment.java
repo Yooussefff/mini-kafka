@@ -1,7 +1,9 @@
-package com.minikafka.broker.log;
+package com.minikafka.broker.storage;
 
 import com.minikafka.broker.exception.CorruptMessageException;
 import com.minikafka.broker.exception.OffsetOutOfRangeException;
+import com.minikafka.broker.message.Message;
+import com.minikafka.broker.message.MessageCodec;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -13,7 +15,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
-import static com.minikafka.broker.log.MessageCodec.MIN_MESSAGE_SIZE;
+import static com.minikafka.broker.message.MessageCodec.MIN_MESSAGE_SIZE;
 
 public class Segment implements Log {
 
