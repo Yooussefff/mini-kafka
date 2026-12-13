@@ -84,7 +84,7 @@ public class SegmentedLog implements Log {
     }
 
     @Override
-    public long append(byte[] value) throws IOException {
+    public long append(byte [] key, byte[] value) throws IOException {
         synchronized (lock) {
             if (activeSegment.sizeInBytes() >= segmentBytes) {
                 long nextOffset = activeSegment.getNextOffset();
@@ -92,7 +92,7 @@ public class SegmentedLog implements Log {
                 activeSegment = new Segment(dir, nextOffset, flushEveryMessages);
                 segments.put(nextOffset, activeSegment);
             }
-            return activeSegment.append(value);
+            return activeSegment.append(key, value);
         }
     }
 

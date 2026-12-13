@@ -33,7 +33,8 @@ public class MessageController {
                                    @RequestBody ProduceRequest request) throws IOException {
         int partition = request.partition() != null ? request.partition() : 0;
         Log log = topicManager.getTopic(topic).getPartition(partition);
-        long offset = log.append(request.value().getBytes(StandardCharsets.UTF_8));
+        byte[] key = request.key() != null ? request.key().getBytes(StandardCharsets.UTF_8) : null;
+        long offset = log.append(key, request.value().getBytes(StandardCharsets.UTF_8));
         return new ProduceResponse(partition, offset);
     }
 
@@ -48,7 +49,8 @@ public class MessageController {
                 .map(m -> new MessageResponse(
                         m.offset(),
                         new String(m.value(), StandardCharsets.UTF_8),
-                        m.timestamp()))
+                        m.timestamp(),
+                        m.key() != null ? new String(m.key(), StandardCharsets.UTF_8) : null))
                 .toList();
     }
 }

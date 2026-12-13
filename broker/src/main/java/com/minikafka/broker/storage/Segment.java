@@ -17,7 +17,7 @@ import java.util.List;
 
 import static com.minikafka.broker.message.MessageCodec.MIN_MESSAGE_SIZE;
 
-public class Segment implements Log {
+public class Segment implements Log, AutoCloseable {
 
     private final Path path;
     private final Path indexPath;
@@ -69,10 +69,10 @@ public class Segment implements Log {
     }
 
     @Override
-    public long append(byte[] value) throws IOException {
+    public long append(byte [] key, byte[] value) throws IOException {
         synchronized (lock) {
 
-            Message message = new Message(messageCount() + baseOffset, value, Instant.now());
+            Message message = new Message(messageCount() + baseOffset, value, Instant.now(), key);
             long position = fileChannel.size();
 
             fileChannel.write(MessageCodec.encode(message), position);

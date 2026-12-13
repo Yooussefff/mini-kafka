@@ -39,9 +39,9 @@ public class InMemoryLog implements Log {
     }
 
     @Override
-    public long append(byte[] value) {
+    public long append(byte [] key, byte[] value) {
         synchronized (lock) {
-            Message message = new Message(messages.size(), value, Instant.now());
+            Message message = new Message(messages.size(), value, Instant.now(), key);
             messages.add(message);
             return message.offset();
         }
