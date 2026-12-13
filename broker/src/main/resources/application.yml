@@ -15,6 +15,8 @@ minikafka:
   broker:
     id: 1
     data-dir: ./data/broker-1
+    topic:
+      default-partitions: 1
     log:
       flush-every-messages: 100
       flush-interval-ms: 1000

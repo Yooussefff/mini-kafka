@@ -31,17 +31,18 @@ public class MessageController {
     @PostMapping
     public ProduceResponse produce(@PathVariable String topic,
                                    @RequestBody ProduceRequest request) throws IOException {
-        Log log = topicManager.getLog(topic);
-        byte[] value = request.value().getBytes(StandardCharsets.UTF_8);
-        long offset = log.append(value);
-        return new ProduceResponse(offset);
+        int partition = request.partition() != null ? request.partition() : 0;
+        Log log = topicManager.getTopic(topic).getPartition(partition);
+        long offset = log.append(request.value().getBytes(StandardCharsets.UTF_8));
+        return new ProduceResponse(partition, offset);
     }
 
     @GetMapping
     public List<MessageResponse> consume(@PathVariable String topic,
+                                         @RequestParam int partition,
                                          @RequestParam long offset,
                                          @RequestParam(defaultValue = "100") int max) throws IOException {
-        Log log = topicManager.getLog(topic);
+        Log log = topicManager.getTopic(topic).getPartition(partition);
         List<Message> messages = log.read(offset, max);
         return messages.stream()
                 .map(m -> new MessageResponse(

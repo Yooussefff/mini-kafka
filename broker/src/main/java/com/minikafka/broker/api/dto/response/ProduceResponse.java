@@ -1,3 +1,3 @@
 package com.minikafka.broker.api.dto.response;
 
-public record ProduceResponse(long offset) {}
+public record ProduceResponse(int partition, long offset) {}
