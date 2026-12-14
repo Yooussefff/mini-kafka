@@ -21,14 +21,16 @@ import java.net.InetSocketAddress;
 public class TcpServer {
 
     private static final Logger log = LoggerFactory.getLogger(TcpServer.class);
+    private final RequestDispatcher dispatcher;
 
     private final int port;
     private EventLoopGroup bossGroup;
     private EventLoopGroup workerGroup;
     private Channel serverChannel;
 
-    public TcpServer(@Value("${minikafka.broker.port}") int port) {
+    public TcpServer(@Value("${minikafka.broker.port}") int port,  RequestDispatcher dispatcher) {
         this.port = port;
+        this.dispatcher = dispatcher;
     }
 
     @PostConstruct
@@ -45,7 +47,7 @@ public class TcpServer {
                         channel.pipeline().addLast(
                                 new RequestDecoder(),
                                 new ResponseEncoder(),
-                                new RequestHandler());
+                                new RequestHandler(dispatcher));
                     }
                 });
 

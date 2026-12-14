@@ -11,6 +11,11 @@ import org.slf4j.LoggerFactory;
 public class RequestHandler extends SimpleChannelInboundHandler<RequestFrame> {
 
     private static final Logger log = LoggerFactory.getLogger(RequestHandler.class);
+    private final RequestDispatcher dispatcher;
+
+    public RequestHandler(RequestDispatcher dispatcher) {
+        this.dispatcher = dispatcher;
+    }
 
     @Override
     public void channelActive(ChannelHandlerContext ctx) {
@@ -24,8 +29,7 @@ public class RequestHandler extends SimpleChannelInboundHandler<RequestFrame> {
 
     @Override
     protected void channelRead0(ChannelHandlerContext ctx, RequestFrame request) {
-        ResponseFrame response = new ResponseFrame(request.correlationId(), ErrorCode.NONE, null);
-        ctx.writeAndFlush(response);
+        ctx.writeAndFlush(dispatcher.dispatch(request));
     }
 
     @Override
