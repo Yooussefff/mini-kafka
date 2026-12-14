@@ -48,6 +48,11 @@
 			<groupId>io.netty</groupId>
 			<artifactId>netty-all</artifactId>
 		</dependency>
+		<dependency>
+			<groupId>com.minikafka</groupId>
+			<artifactId>client</artifactId>
+			<scope>test</scope>
+		</dependency>
 	</dependencies>
 
 	<build>

@@ -11,10 +11,43 @@
 	<name>cli</name>
 	<description>Command-line tools: console producer, console consumer, topics admin</description>
 
+	<properties>
+		<start-class>com.minikafka.cli.MiniKafkaCli</start-class>
+		<picocli.version>4.7.7</picocli.version>
+	</properties>
+
 	<dependencies>
 		<dependency>
 			<groupId>com.minikafka</groupId>
 			<artifactId>client</artifactId>
 		</dependency>
+		<dependency>
+			<groupId>info.picocli</groupId>
+			<artifactId>picocli</artifactId>
+			<version>${picocli.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>org.junit.jupiter</groupId>
+			<artifactId>junit-jupiter</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.assertj</groupId>
+			<artifactId>assertj-core</artifactId>
+			<scope>test</scope>
+		</dependency>
 	</dependencies>
+
+	<build>
+		<plugins>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-shade-plugin</artifactId>
+				<configuration>
+					<finalName>mini-kafka-cli</finalName>
+					<createDependencyReducedPom>false</createDependencyReducedPom>
+				</configuration>
+			</plugin>
+		</plugins>
+	</build>
 </project>

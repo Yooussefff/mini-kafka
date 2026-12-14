@@ -12,104 +12,150 @@ import java.nio.channels.SocketChannel;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public class NetworkClient implements AutoCloseable {
 
     private static final int INITIAL_BUFFER_SIZE = 64 * 1024;
 
-    private final SocketChannel channel;
+    private final String host;
+    private final int port;
+    private final long requestTimeoutMs;
     private final AtomicInteger nextCorrelationId = new AtomicInteger();
-    private final Map<Integer, CompletableFuture<ResponseFrame>> pending = new ConcurrentHashMap<>();
-    private final Object writeLock = new Object();
-    private ByteBuffer readBuffer = ByteBuffer.allocate(INITIAL_BUFFER_SIZE);
-    private volatile boolean closed;
+    private final Object lock = new Object();
+    private Connection connection;
+    private boolean closed;
 
-    public NetworkClient(String host, int port) throws IOException {
-        this.channel = SocketChannel.open(new InetSocketAddress(host, port));
-        Thread.ofVirtual().name("network-client-reader").start(this::readLoop);
+    public NetworkClient(String host, int port, long requestTimeoutMs) throws IOException {
+        this.host = host;
+        this.port = port;
+        this.requestTimeoutMs = requestTimeoutMs;
+        synchronized (lock) {
+            connection = connect();
+        }
+    }
+
+    public static boolean isRetriable(Throwable error) {
+        Throwable cause = error instanceof CompletionException ? error.getCause() : error;
+        return cause instanceof IOException || cause instanceof TimeoutException;
     }
 
     public CompletableFuture<ResponseFrame> send(ApiKey apiKey, byte[] payload) {
         int correlationId = nextCorrelationId.incrementAndGet();
         CompletableFuture<ResponseFrame> future = new CompletableFuture<>();
-        pending.put(correlationId, future);
+        ByteBuffer buffer = FrameCodec.encodeRequest(new RequestFrame(apiKey, (short) 0, correlationId, payload));
+        Connection current = null;
+        IOException failure = null;
 
-        if (closed) {
-            pending.remove(correlationId);
-            future.completeExceptionally(new IOException("Client is closed"));
+        synchronized (lock) {
+            if (closed) {
+                future.completeExceptionally(new IOException("Client is closed"));
+                return future;
+            }
+            try {
+                if (connection == null) {
+                    connection = connect();
+                }
+                current = connection;
+                current.pending().put(correlationId, future);
+                while (buffer.hasRemaining()) {
+                    current.channel().write(buffer);
+                }
+            } catch (IOException e) {
+                failure = e;
+            }
+        }
+
+        if (failure != null) {
+            if (current != null) {
+                disconnect(current, failure);
+            }
+            future.completeExceptionally(failure);
             return future;
         }
 
-        ByteBuffer buffer = FrameCodec.encodeRequest(new RequestFrame(apiKey, (short) 0, correlationId, payload));
-        try {
-            synchronized (writeLock) {
-                while (buffer.hasRemaining()) {
-                    channel.write(buffer);
-                }
-            }
-        } catch (IOException e) {
-            pending.remove(correlationId);
-            future.completeExceptionally(e);
-        }
+        Map<Integer, CompletableFuture<ResponseFrame>> pending = current.pending();
+        future.orTimeout(requestTimeoutMs, TimeUnit.MILLISECONDS)
+                .whenComplete((response, error) -> pending.remove(correlationId));
         return future;
     }
 
     @Override
     public void close() {
-        shutdown(new IOException("Client is closed"));
+        Connection current;
+        synchronized (lock) {
+            closed = true;
+            current = connection;
+            connection = null;
+        }
+        if (current != null) {
+            disconnect(current, new IOException("Client is closed"));
+        }
     }
 
-    private void readLoop() {
+    private Connection connect() throws IOException {
+        SocketChannel channel = SocketChannel.open(new InetSocketAddress(host, port));
+        Connection created = new Connection(channel, new ConcurrentHashMap<>());
+        Thread.ofVirtual().name("network-client-reader").start(() -> readLoop(created));
+        return created;
+    }
+
+    private void readLoop(Connection conn) {
+        ByteBuffer readBuffer = ByteBuffer.allocate(INITIAL_BUFFER_SIZE);
         Exception cause;
         try {
             while (true) {
-                if (channel.read(readBuffer) == -1) {
+                if (conn.channel().read(readBuffer) == -1) {
                     break;
                 }
                 readBuffer.flip();
                 Optional<ResponseFrame> response;
                 while ((response = FrameCodec.decodeResponse(readBuffer)).isPresent()) {
-                    complete(response.get());
+                    CompletableFuture<ResponseFrame> future = conn.pending().remove(response.get().correlationId());
+                    if (future != null) {
+                        future.complete(response.get());
+                    }
                 }
                 readBuffer.compact();
                 if (!readBuffer.hasRemaining()) {
-                    growBuffer();
+                    readBuffer = growBuffer(readBuffer);
                 }
             }
             cause = new IOException("Connection closed by broker");
         } catch (IOException | RuntimeException e) {
             cause = e;
         }
-        shutdown(cause);
+        disconnect(conn, cause);
     }
 
-    private void complete(ResponseFrame response) {
-        CompletableFuture<ResponseFrame> future = pending.remove(response.correlationId());
-        if (future != null) {
-            future.complete(response);
+    private void disconnect(Connection conn, Exception cause) {
+        synchronized (lock) {
+            if (connection == conn) {
+                connection = null;
+            }
         }
-    }
-
-    private void shutdown(Exception cause) {
-        closed = true;
         try {
-            channel.close();
+            conn.channel().close();
         } catch (IOException ignored) {
         }
-        for (Integer correlationId : pending.keySet()) {
-            CompletableFuture<ResponseFrame> future = pending.remove(correlationId);
+        for (Integer correlationId : conn.pending().keySet()) {
+            CompletableFuture<ResponseFrame> future = conn.pending().remove(correlationId);
             if (future != null) {
                 future.completeExceptionally(cause);
             }
         }
     }
 
-    private void growBuffer() {
+    private static ByteBuffer growBuffer(ByteBuffer readBuffer) {
         ByteBuffer bigger = ByteBuffer.allocate(readBuffer.capacity() * 2);
         readBuffer.flip();
         bigger.put(readBuffer);
-        readBuffer = bigger;
+        return bigger;
     }
+
+    private record Connection(SocketChannel channel, Map<Integer, CompletableFuture<ResponseFrame>> pending) {}
 }
