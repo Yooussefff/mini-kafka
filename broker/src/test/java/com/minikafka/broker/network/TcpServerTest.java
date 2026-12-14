@@ -1,5 +1,6 @@
 package com.minikafka.broker.network;
 
+import com.minikafka.broker.topic.TopicConfig;
 import com.minikafka.broker.topic.TopicManager;
 import com.minikafka.common.protocol.ApiKey;
 import com.minikafka.common.protocol.ErrorCode;
@@ -7,6 +8,9 @@ import com.minikafka.common.protocol.FrameCodec;
 import com.minikafka.common.protocol.RequestFrame;
 import com.minikafka.common.protocol.ResponseFrame;
 import com.minikafka.common.protocol.api.CreateTopicRequest;
+import com.minikafka.common.protocol.api.MetadataRequest;
+import com.minikafka.common.protocol.api.MetadataResponse;
+import com.minikafka.common.protocol.api.TopicMetadata;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -17,6 +21,7 @@ import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.channels.SocketChannel;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -132,6 +137,38 @@ class TcpServerTest {
             if (channel.read(in) == -1) {
                 throw new IOException("Server closed the connection");
             }
+        }
+    }
+
+    @Test
+    void metadataWithEmptyListReturnsAllTopics() throws IOException {
+        topicManager.createTopic("orders", new TopicConfig(null, null, 3));
+        topicManager.createTopic("payments", new TopicConfig(null, null, 1));
+
+        try (SocketChannel channel = connect()) {
+            ResponseFrame response = call(channel, ApiKey.METADATA, new MetadataRequest(List.of()).toBytes());
+
+            assertThat(response.errorCode()).isEqualTo(ErrorCode.NONE);
+            List<TopicMetadata> topics = MetadataResponse.fromBytes(response.payload()).topics();
+            assertThat(topics).containsExactly(
+                    new TopicMetadata("orders", ErrorCode.NONE, 3),
+                    new TopicMetadata("payments", ErrorCode.NONE, 1));
+        }
+    }
+
+    @Test
+    void metadataReportsUnknownTopicPerTopic() throws IOException {
+        topicManager.createTopic("orders", new TopicConfig(null, null, 2));
+
+        try (SocketChannel channel = connect()) {
+            ResponseFrame response = call(channel, ApiKey.METADATA,
+                    new MetadataRequest(List.of("orders", "missing")).toBytes());
+
+            assertThat(response.errorCode()).isEqualTo(ErrorCode.NONE);
+            List<TopicMetadata> topics = MetadataResponse.fromBytes(response.payload()).topics();
+            assertThat(topics).containsExactly(
+                    new TopicMetadata("missing", ErrorCode.UNKNOWN_TOPIC_OR_PARTITION, 0),
+                    new TopicMetadata("orders", ErrorCode.NONE, 2));
         }
     }
 }

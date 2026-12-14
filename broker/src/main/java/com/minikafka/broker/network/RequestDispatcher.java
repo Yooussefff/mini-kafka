@@ -12,13 +12,14 @@ import com.minikafka.common.protocol.ErrorCode;
 import com.minikafka.common.protocol.InvalidPayloadException;
 import com.minikafka.common.protocol.RequestFrame;
 import com.minikafka.common.protocol.ResponseFrame;
-import com.minikafka.common.protocol.api.CreateTopicRequest;
-import com.minikafka.common.protocol.api.CreateTopicResponse;
+import com.minikafka.common.protocol.api.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
+import java.util.Collection;
+import java.util.List;
 
 @Component
 public class RequestDispatcher {
@@ -39,6 +40,7 @@ public class RequestDispatcher {
         try {
             byte[] payload = switch (request.apiKey()) {
                 case CREATE_TOPIC -> createTopic(CreateTopicRequest.fromBytes(request.payload()));
+                case METADATA -> metadata(MetadataRequest.fromBytes(request.payload()));
                 default -> throw new UnsupportedOperationException("Not implemented yet: " + request.apiKey());
             };
             return new ResponseFrame(request.correlationId(), ErrorCode.NONE, payload);
@@ -54,6 +56,28 @@ public class RequestDispatcher {
                 request.numPartitions() == -1 ? null : request.numPartitions());
         topicManager.createTopic(request.topic(), config);
         return new CreateTopicResponse().toBytes();
+    }
+
+    private byte[] metadata(MetadataRequest request) {
+        Collection<String> names = request.topics().isEmpty()
+                ? topicManager.listTopics()
+                : request.topics();
+
+        List<TopicMetadata> topics = names.stream()
+                .sorted()
+                .map(this::describeTopic)
+                .toList();
+
+        return new MetadataResponse(topics).toBytes();
+    }
+
+    private TopicMetadata describeTopic(String name) {
+        try {
+            int partitions = topicManager.getTopic(name).getPartitionCount();
+            return new TopicMetadata(name, ErrorCode.NONE, partitions);
+        } catch (TopicNotFoundException e) {
+            return new TopicMetadata(name, ErrorCode.UNKNOWN_TOPIC_OR_PARTITION, 0);
+        }
     }
 
     private static Long orNull(long value) {
