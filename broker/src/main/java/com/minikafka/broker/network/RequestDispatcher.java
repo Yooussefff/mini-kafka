@@ -6,6 +6,7 @@ import com.minikafka.broker.exception.OffsetOutOfRangeException;
 import com.minikafka.broker.exception.PartitionNotFoundException;
 import com.minikafka.broker.exception.TopicAlreadyExistsException;
 import com.minikafka.broker.exception.TopicNotFoundException;
+import com.minikafka.broker.storage.SegmentedLog;
 import com.minikafka.broker.topic.TopicConfig;
 import com.minikafka.broker.topic.TopicManager;
 import com.minikafka.common.protocol.ErrorCode;
@@ -41,6 +42,7 @@ public class RequestDispatcher {
             byte[] payload = switch (request.apiKey()) {
                 case CREATE_TOPIC -> createTopic(CreateTopicRequest.fromBytes(request.payload()));
                 case METADATA -> metadata(MetadataRequest.fromBytes(request.payload()));
+                case LIST_OFFSETS -> listOffsets(ListOffsetsRequest.fromBytes(request.payload()));
                 default -> throw new UnsupportedOperationException("Not implemented yet: " + request.apiKey());
             };
             return new ResponseFrame(request.correlationId(), ErrorCode.NONE, payload);
@@ -78,6 +80,11 @@ public class RequestDispatcher {
         } catch (TopicNotFoundException e) {
             return new TopicMetadata(name, ErrorCode.UNKNOWN_TOPIC_OR_PARTITION, 0);
         }
+    }
+
+    private byte[] listOffsets(ListOffsetsRequest request) throws IOException {
+        SegmentedLog log = topicManager.getTopic(request.topic()).getPartition(request.partition());
+        return new ListOffsetsResponse(log.earliestOffset(), log.latestOffset()).toBytes();
     }
 
     private static Long orNull(long value) {

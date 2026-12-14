@@ -1,5 +1,6 @@
 package com.minikafka.broker.network;
 
+import com.minikafka.broker.topic.Topic;
 import com.minikafka.broker.topic.TopicConfig;
 import com.minikafka.broker.topic.TopicManager;
 import com.minikafka.common.protocol.ApiKey;
@@ -7,10 +8,7 @@ import com.minikafka.common.protocol.ErrorCode;
 import com.minikafka.common.protocol.FrameCodec;
 import com.minikafka.common.protocol.RequestFrame;
 import com.minikafka.common.protocol.ResponseFrame;
-import com.minikafka.common.protocol.api.CreateTopicRequest;
-import com.minikafka.common.protocol.api.MetadataRequest;
-import com.minikafka.common.protocol.api.MetadataResponse;
-import com.minikafka.common.protocol.api.TopicMetadata;
+import com.minikafka.common.protocol.api.*;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -169,6 +167,48 @@ class TcpServerTest {
             assertThat(topics).containsExactly(
                     new TopicMetadata("missing", ErrorCode.UNKNOWN_TOPIC_OR_PARTITION, 0),
                     new TopicMetadata("orders", ErrorCode.NONE, 2));
+        }
+    }
+
+
+    @Test
+    void listOffsetsReturnsEarliestAndLatest() throws IOException {
+        topicManager.createTopic("orders", new TopicConfig(null, null, 1));
+        Topic topic = topicManager.getTopic("orders");
+        topic.append(0, null, "a".getBytes());
+        topic.append(0, null, "b".getBytes());
+        topic.append(0, null, "c".getBytes());
+
+        try (SocketChannel channel = connect()) {
+            ResponseFrame response = call(channel, ApiKey.LIST_OFFSETS,
+                    new ListOffsetsRequest("orders", 0).toBytes());
+
+            assertThat(response.errorCode()).isEqualTo(ErrorCode.NONE);
+            ListOffsetsResponse offsets = ListOffsetsResponse.fromBytes(response.payload());
+            assertThat(offsets.earliestOffset()).isEqualTo(0);
+            assertThat(offsets.latestOffset()).isEqualTo(3);
+        }
+    }
+
+    @Test
+    void listOffsetsForUnknownTopicReturnsError() throws IOException {
+        try (SocketChannel channel = connect()) {
+            ResponseFrame response = call(channel, ApiKey.LIST_OFFSETS,
+                    new ListOffsetsRequest("missing", 0).toBytes());
+
+            assertThat(response.errorCode()).isEqualTo(ErrorCode.UNKNOWN_TOPIC_OR_PARTITION);
+        }
+    }
+
+    @Test
+    void listOffsetsForUnknownPartitionReturnsError() throws IOException {
+        topicManager.createTopic("orders", new TopicConfig(null, null, 2));
+
+        try (SocketChannel channel = connect()) {
+            ResponseFrame response = call(channel, ApiKey.LIST_OFFSETS,
+                    new ListOffsetsRequest("orders", 5).toBytes());
+
+            assertThat(response.errorCode()).isEqualTo(ErrorCode.UNKNOWN_TOPIC_OR_PARTITION);
         }
     }
 }
