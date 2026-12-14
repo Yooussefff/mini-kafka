@@ -1,5 +1,6 @@
 package com.minikafka.broker.network;
 
+import com.minikafka.broker.message.Message;
 import com.minikafka.broker.topic.Topic;
 import com.minikafka.broker.topic.TopicConfig;
 import com.minikafka.broker.topic.TopicManager;
@@ -207,6 +208,157 @@ class TcpServerTest {
         try (SocketChannel channel = connect()) {
             ResponseFrame response = call(channel, ApiKey.LIST_OFFSETS,
                     new ListOffsetsRequest("orders", 5).toBytes());
+
+            assertThat(response.errorCode()).isEqualTo(ErrorCode.UNKNOWN_TOPIC_OR_PARTITION);
+        }
+    }
+
+    @Test
+    void produceAppendsRecordsAndReturnsOffsetsInOrder() throws IOException {
+        topicManager.createTopic("orders", new TopicConfig(null, null, 1));
+
+        try (SocketChannel channel = connect()) {
+            ProduceRequest request = new ProduceRequest("orders", List.of(
+                    new ProduceRecord(0, null, "a".getBytes()),
+                    new ProduceRecord(0, null, "b".getBytes()),
+                    new ProduceRecord(0, null, "c".getBytes())));
+
+            ResponseFrame response = call(channel, ApiKey.PRODUCE, request.toBytes());
+
+            assertThat(response.errorCode()).isEqualTo(ErrorCode.NONE);
+            assertThat(ProduceResponse.fromBytes(response.payload()).results()).containsExactly(
+                    new ProduceResult(0, 0),
+                    new ProduceResult(0, 1),
+                    new ProduceResult(0, 2));
+
+            List<Message> stored = topicManager.getTopic("orders").getPartition(0).read(0, 10);
+            assertThat(stored).extracting(m -> new String(m.value())).containsExactly("a", "b", "c");
+        }
+    }
+
+    @Test
+    void produceWithSameKeyGoesToSamePartition() throws IOException {
+        topicManager.createTopic("orders", new TopicConfig(null, null, 3));
+        byte[] key = "customer-7".getBytes();
+
+        try (SocketChannel channel = connect()) {
+            ProduceRequest request = new ProduceRequest("orders", List.of(
+                    new ProduceRecord(-1, key, "a".getBytes()),
+                    new ProduceRecord(-1, key, "b".getBytes()),
+                    new ProduceRecord(-1, key, "c".getBytes())));
+
+            ResponseFrame response = call(channel, ApiKey.PRODUCE, request.toBytes());
+
+            List<ProduceResult> results = ProduceResponse.fromBytes(response.payload()).results();
+            assertThat(results).extracting(ProduceResult::partition).containsOnly(results.get(0).partition());
+            assertThat(results).extracting(ProduceResult::offset).containsExactly(0L, 1L, 2L);
+        }
+    }
+
+    @Test
+    void produceWithUnknownPartitionWritesNothing() throws IOException {
+        topicManager.createTopic("orders", new TopicConfig(null, null, 1));
+
+        try (SocketChannel channel = connect()) {
+            ProduceRequest request = new ProduceRequest("orders", List.of(
+                    new ProduceRecord(0, null, "a".getBytes()),
+                    new ProduceRecord(99, null, "b".getBytes())));
+
+            ResponseFrame response = call(channel, ApiKey.PRODUCE, request.toBytes());
+
+            assertThat(response.errorCode()).isEqualTo(ErrorCode.UNKNOWN_TOPIC_OR_PARTITION);
+            assertThat(topicManager.getTopic("orders").getPartition(0).latestOffset()).isZero();
+        }
+    }
+
+    @Test
+    void produceToUnknownTopicReturnsError() throws IOException {
+        try (SocketChannel channel = connect()) {
+            ProduceRequest request = new ProduceRequest("missing", List.of(
+                    new ProduceRecord(-1, null, "a".getBytes())));
+
+            ResponseFrame response = call(channel, ApiKey.PRODUCE, request.toBytes());
+
+            assertThat(response.errorCode()).isEqualTo(ErrorCode.UNKNOWN_TOPIC_OR_PARTITION);
+        }
+    }
+
+    @Test
+    void fetchReturnsProducedRecordsInOrder() throws IOException {
+        topicManager.createTopic("orders", new TopicConfig(null, null, 1));
+        Topic topic = topicManager.getTopic("orders");
+        topic.append(0, "k1".getBytes(), "a".getBytes());
+        topic.append(0, null, "b".getBytes());
+        List<Message> stored = topic.getPartition(0).read(0, 10);
+
+        try (SocketChannel channel = connect()) {
+            ResponseFrame response = call(channel, ApiKey.FETCH, new FetchRequest("orders", 0, 0, 10).toBytes());
+
+            assertThat(response.errorCode()).isEqualTo(ErrorCode.NONE);
+            List<FetchedRecord> records = FetchResponse.fromBytes(response.payload()).records();
+            assertThat(records).hasSize(2);
+            assertThat(records.get(0).offset()).isEqualTo(0);
+            assertThat(records.get(0).timestamp()).isEqualTo(stored.get(0).timestamp().toEpochMilli());
+            assertThat(records.get(0).key()).isEqualTo("k1".getBytes());
+            assertThat(records.get(0).value()).isEqualTo("a".getBytes());
+            assertThat(records.get(1).offset()).isEqualTo(1);
+            assertThat(records.get(1).timestamp()).isEqualTo(stored.get(1).timestamp().toEpochMilli());
+            assertThat(records.get(1).key()).isNull();
+            assertThat(records.get(1).value()).isEqualTo("b".getBytes());
+        }
+    }
+
+    @Test
+    void fetchRespectsMaxMessages() throws IOException {
+        topicManager.createTopic("orders", new TopicConfig(null, null, 1));
+        Topic topic = topicManager.getTopic("orders");
+        topic.append(0, null, "a".getBytes());
+        topic.append(0, null, "b".getBytes());
+        topic.append(0, null, "c".getBytes());
+
+        try (SocketChannel channel = connect()) {
+            ResponseFrame response = call(channel, ApiKey.FETCH, new FetchRequest("orders", 0, 1, 1).toBytes());
+
+            assertThat(response.errorCode()).isEqualTo(ErrorCode.NONE);
+            List<FetchedRecord> records = FetchResponse.fromBytes(response.payload()).records();
+            assertThat(records).hasSize(1);
+            assertThat(records.get(0).offset()).isEqualTo(1);
+            assertThat(records.get(0).value()).isEqualTo("b".getBytes());
+        }
+    }
+
+    @Test
+    void fetchAtLatestOffsetReturnsEmptyList() throws IOException {
+        topicManager.createTopic("orders", new TopicConfig(null, null, 1));
+        topicManager.getTopic("orders").append(0, null, "a".getBytes());
+
+        try (SocketChannel channel = connect()) {
+            ResponseFrame response = call(channel, ApiKey.FETCH, new FetchRequest("orders", 0, 1, 10).toBytes());
+
+            assertThat(response.errorCode()).isEqualTo(ErrorCode.NONE);
+            assertThat(FetchResponse.fromBytes(response.payload()).records()).isEmpty();
+        }
+    }
+
+    @Test
+    void fetchBeyondLatestOffsetReturnsOffsetOutOfRange() throws IOException {
+        topicManager.createTopic("orders", new TopicConfig(null, null, 1));
+        topicManager.getTopic("orders").append(0, null, "a".getBytes());
+
+        try (SocketChannel channel = connect()) {
+            ResponseFrame response = call(channel, ApiKey.FETCH, new FetchRequest("orders", 0, 5, 10).toBytes());
+
+            assertThat(response.errorCode()).isEqualTo(ErrorCode.OFFSET_OUT_OF_RANGE);
+            assertThat(response.payload()).isEmpty();
+        }
+    }
+
+    @Test
+    void fetchFromUnknownPartitionReturnsError() throws IOException {
+        topicManager.createTopic("orders", new TopicConfig(null, null, 1));
+
+        try (SocketChannel channel = connect()) {
+            ResponseFrame response = call(channel, ApiKey.FETCH, new FetchRequest("orders", 5, 0, 10).toBytes());
 
             assertThat(response.errorCode()).isEqualTo(ErrorCode.UNKNOWN_TOPIC_OR_PARTITION);
         }

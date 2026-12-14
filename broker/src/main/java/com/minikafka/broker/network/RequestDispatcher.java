@@ -6,7 +6,10 @@ import com.minikafka.broker.exception.OffsetOutOfRangeException;
 import com.minikafka.broker.exception.PartitionNotFoundException;
 import com.minikafka.broker.exception.TopicAlreadyExistsException;
 import com.minikafka.broker.exception.TopicNotFoundException;
+import com.minikafka.broker.message.Message;
 import com.minikafka.broker.storage.SegmentedLog;
+import com.minikafka.broker.topic.AppendResult;
+import com.minikafka.broker.topic.Topic;
 import com.minikafka.broker.topic.TopicConfig;
 import com.minikafka.broker.topic.TopicManager;
 import com.minikafka.common.protocol.ErrorCode;
@@ -19,6 +22,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 
@@ -43,6 +47,8 @@ public class RequestDispatcher {
                 case CREATE_TOPIC -> createTopic(CreateTopicRequest.fromBytes(request.payload()));
                 case METADATA -> metadata(MetadataRequest.fromBytes(request.payload()));
                 case LIST_OFFSETS -> listOffsets(ListOffsetsRequest.fromBytes(request.payload()));
+                case PRODUCE -> produce(ProduceRequest.fromBytes(request.payload()));
+                case FETCH -> fetch(FetchRequest.fromBytes(request.payload()));
                 default -> throw new UnsupportedOperationException("Not implemented yet: " + request.apiKey());
             };
             return new ResponseFrame(request.correlationId(), ErrorCode.NONE, payload);
@@ -85,6 +91,47 @@ public class RequestDispatcher {
     private byte[] listOffsets(ListOffsetsRequest request) throws IOException {
         SegmentedLog log = topicManager.getTopic(request.topic()).getPartition(request.partition());
         return new ListOffsetsResponse(log.earliestOffset(), log.latestOffset()).toBytes();
+    }
+
+    private byte[] produce(ProduceRequest request) throws IOException {
+        Topic topic = topicManager.getTopic(request.topic());
+
+        for (ProduceRecord record : request.records()) {
+            validate(topic, record);
+        }
+
+        List<ProduceResult> results = new ArrayList<>();
+        for (ProduceRecord record : request.records()) {
+            Integer partition = record.partition() == -1 ? null : record.partition();
+            AppendResult result = topic.append(partition, record.key(), record.value());
+            results.add(new ProduceResult(result.partition(), result.offset()));
+        }
+        return new ProduceResponse(results).toBytes();
+    }
+
+    private byte[] fetch(FetchRequest request) throws IOException {
+        if (request.maxMessages() <= 0) {
+            throw new InvalidPayloadException("maxMessages must be greater than 0");
+        }
+        SegmentedLog log = topicManager.getTopic(request.topic()).getPartition(request.partition());
+        if (request.offset() == log.latestOffset()) {
+            return new FetchResponse(List.of()).toBytes();
+        }
+
+        List<FetchedRecord> records = new ArrayList<>();
+        for (Message message : log.read(request.offset(), request.maxMessages())) {
+            records.add(new FetchedRecord(message.offset(), message.timestamp().toEpochMilli(), message.key(), message.value()));
+        }
+        return new FetchResponse(records).toBytes();
+    }
+
+    private static void validate(Topic topic, ProduceRecord record) {
+        if (record.value() == null) {
+            throw new InvalidPayloadException("value is required");
+        }
+        if (record.partition() != -1) {
+            topic.getPartition(record.partition());
+        }
     }
 
     private static Long orNull(long value) {
